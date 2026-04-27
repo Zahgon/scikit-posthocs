@@ -49,21 +49,7 @@ def outliers_iqr(
     >>> outliers_iqr(x, ret = 'outliers')
     array([12, 23])
     """
-    arr = np.copy(x)
-
-    q1, q3 = np.percentile(arr, [25, 75])
-    iqr = q3 - q1
-    ll = q1 - iqr * coef
-    ul = q3 + iqr * coef
-
-    if ret == "indices":
-        return np.where((arr > ll) & (arr < ul))[0]
-    elif ret == "outliers":
-        return arr[(arr < ll) | (arr > ul)]
-    elif ret == "outliers_indices":
-        return np.where((arr < ll) | (arr > ul))[0]
-    else:
-        return x[(x > ll) & (x < ul)]
+    pass
 
 
 def outliers_grubbs(
@@ -107,22 +93,7 @@ def outliers_grubbs(
     >>> ph.outliers_grubbs(x)
     array([ 199.31,  199.53,  200.19,  200.82,  201.92,  201.95,  202.18])
     """
-    arr = np.copy(x)
-    val = np.max(np.abs(arr - np.mean(arr)))
-    ind = np.argmax(np.abs(arr - np.mean(arr)))
-    G = val / np.std(arr, ddof=1)
-    N = len(arr)
-    result = G > (N - 1) / np.sqrt(N) * np.sqrt(
-        (t.ppf(1 - alpha / (2 * N), N - 2) ** 2) / (N - 2 + t.ppf(1 - alpha / (2 * N), N - 2) ** 2)
-    )
-
-    if hypo:
-        return result
-    else:
-        if result:
-            return np.delete(arr, ind)
-        else:
-            return arr
+    pass
 
 
 def outliers_tietjen(
@@ -178,34 +149,7 @@ def outliers_tietjen(
     array([-0.44, -0.3 , -0.24, -0.22, -0.13, -0.05,  0.06,  0.1 ,  0.18,
     0.2 ,  0.39,  0.48,  0.63])
     """
-    arr = np.copy(x)
-    n = arr.size
-
-    def tietjen(x_, k_):
-        x_mean = x_.mean()
-        r = np.abs(x_ - x_mean)
-        z = x_[r.argsort()]
-        E = np.sum((z[:-k_] - z[:-k_].mean()) ** 2) / np.sum((z - x_mean) ** 2)
-        return E
-
-    e_x = tietjen(arr, k)
-    e_norm = np.zeros(10000)
-
-    for i in np.arange(10000):
-        norm = np.random.normal(size=n)
-        e_norm[i] = tietjen(norm, k)
-
-    CV = np.percentile(e_norm, alpha * 100)
-    result = e_x < CV
-
-    if hypo:
-        return result
-    else:
-        if result:
-            ind = np.argpartition(np.abs(arr - arr.mean()), -k)[-k:]
-            return np.delete(arr, ind)
-        else:
-            return arr
+    pass
 
 
 def outliers_gesd(
@@ -271,12 +215,12 @@ def outliers_gesd(
     >>> outliers_gesd(data, outliers = 5, report = True)
     H0: no outliers in the data
     Ha: up to 5 outliers in the data
-    Significance level:  α = 0.05
-    Reject H0 if Ri > Critical Value (λi)
+    Significance level:  Î± = 0.05
+    Reject H0 if Ri > Critical Value (Î»i)
     Summary Table for Two-Tailed Test
     ---------------------------------------
           Exact           Test     Critical
-      Number of      Statistic    Value, λi
+      Number of      Statistic    Value, Î»i
     Outliers, i      Value, Ri          5 %
     ---------------------------------------
               1          3.119        3.159
@@ -285,68 +229,4 @@ def outliers_gesd(
               4           2.81        3.136
               5          2.816        3.128
     """
-    rs, ls = np.zeros(outliers, dtype=float), np.zeros(outliers, dtype=float)
-    ms = []
-
-    data_proc = np.copy(x)
-    argsort_index = np.argsort(data_proc)
-    data = data_proc[argsort_index]
-    n = data_proc.size
-
-    # Lambda values (critical values): do not depend on the outliers.
-    nol = np.arange(outliers)  # the number of outliers
-    df = n - nol - 2  # degrees of freedom
-    t_ppr = t.ppf(1 - alpha / (2 * (n - nol)), df)
-    ls = ((n - nol - 1) * t_ppr) / np.sqrt((df + t_ppr**2) * (n - nol))
-
-    for i in np.arange(outliers):
-        abs_d = np.abs(data_proc - np.mean(data_proc))
-
-        # R-value calculation
-        R = np.max(abs_d) / np.std(data_proc, ddof=1)
-        rs[i] = R
-
-        # Masked values
-        lms = ms[-1] if len(ms) > 0 else []
-        ms.append(lms + [np.where(data == data_proc[np.argmax(abs_d)])[0][0]])
-
-        # Remove the observation that maximizes |xi − xmean|
-        data_proc = np.delete(data_proc, np.argmax(abs_d))
-
-    if report:
-        report_str = [
-            "H0: no outliers in the data",
-            "Ha: up to " + str(outliers) + " outliers in the data",
-            "Significance level:  α = " + str(alpha),
-            "Reject H0 if Ri > Critical Value (λi)",
-            "",
-            "Summary Table for Two-Tailed Test",
-            "---------------------------------------",
-            "      Exact           Test     Critical",
-            "  Number of      Statistic    Value, λi",
-            "Outliers, i      Value, Ri      {:5.3g} %".format(100 * alpha),
-            "---------------------------------------",
-        ]
-
-        for i, (stat, crit_val) in enumerate(zip(rs, ls)):
-            report_str.append(
-                "{: >11s}".format(str(i + 1))
-                + "{: >15s}".format(str(np.round(stat, 3)))
-                + "{: >13s}".format(str(np.round(crit_val, 3)))
-                + (" *" if stat > crit_val else "")
-            )
-
-        print("\n".join(report_str))
-
-    # Remove masked values
-    # for which the test statistic is greater
-    # than the critical value and return the result
-    if hypo:
-        data = np.zeros(n, dtype=bool)
-        if any(rs > ls):
-            data[ms[np.max(np.where(rs > ls))]] = True
-        return data
-    else:
-        if any(rs > ls):
-            return np.delete(data, ms[np.max(np.where(rs > ls))])
-        return data
+    pass

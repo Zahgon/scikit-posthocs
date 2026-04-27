@@ -61,47 +61,7 @@ def __convert_to_df(
     Inferrence algorithm for determining `val_id` and `group_id` args is rather
     simple, so it is better to specify them explicitly to prevent errors.
     """
-    if not group_col:
-        group_col = "groups"
-    if not val_col:
-        val_col = "vals"
-
-    if isinstance(a, DataFrame):
-        x = a.copy()
-        if not {group_col, val_col}.issubset(a.columns):
-            raise ValueError("Specify correct column names using `group_col` and `val_col` args")
-        return x, val_col, group_col
-
-    elif isinstance(a, list) or (isinstance(a, np.ndarray) and not a.shape.count(2)):
-        grps_len = map(len, a)
-        grps = list(it.chain(*[[i + 1] * grp_len for i, grp_len in enumerate(grps_len)]))
-        vals = list(it.chain(*a))
-
-        return DataFrame({val_col: vals, group_col: grps}), val_col, group_col
-
-    elif isinstance(a, np.ndarray):
-        # cols ids not defined
-        # trying to infer
-        if not all([val_id, group_id]):
-            if np.argmax(a.shape):
-                a = a.T
-
-            ax = [np.unique(a[:, 0]).size, np.unique(a[:, 1]).size]
-
-            if np.diff(ax).item():
-                __val_col = np.argmax(ax)
-                __group_col = np.argmin(ax)
-            else:
-                raise ValueError(
-                    "Cannot infer input format.\nPlease specify `val_id` and `group_id` args"
-                )
-
-            cols = {__val_col: val_col, __group_col: group_col}
-        else:
-            cols = {val_id: val_col, group_id: group_col}
-
-        cols_vals = np.array(dict(sorted(cols.items())).values())
-        return DataFrame(a, columns=cols_vals).dropna(), val_col, group_col
+    pass
 
 
 def __convert_to_block_df(
@@ -112,66 +72,7 @@ def __convert_to_block_df(
     block_id_col: Optional[Union[str, int]] = None,
     melted: bool = False,
 ) -> tuple[DataFrame, str, str, str, str]:
-    if melted and np.any(np.array([block_col, group_col, y_col]) == None):
-        raise ValueError(
-            "`block_col`, `group_col`, `y_col` should be explicitly specified if using melted data"
-        )
-
-    new_block_id_col = "block_ids"
-    new_group_col = "groups"
-    new_block_col = "blocks"
-    new_y_col = "y"
-
-    if isinstance(a, DataFrame) and not melted:
-        x = a.copy(deep=True)
-        x.columns.name = new_group_col
-        x.index.name = new_block_col
-        x[new_block_id_col] = np.arange(x.shape[0])
-        x = x.reset_index().melt(
-            id_vars=[new_block_col, new_block_id_col], var_name=new_group_col, value_name=new_y_col
-        )
-
-    elif isinstance(a, DataFrame) and melted:
-        if a[block_col].duplicated().sum() > 0 and not block_id_col:
-            raise ValueError(
-                "`block_col` contains duplicated entries, `block_id_col` should be explicitly specified"
-            )
-
-        x = DataFrame.from_dict(
-            {
-                new_group_col: a[group_col],
-                new_block_col: a[block_col],
-                new_y_col: a[y_col],
-                new_block_id_col: a[block_id_col],
-            }
-        )
-
-    else:
-        x = np.array(a)
-        x = DataFrame(x, index=np.arange(x.shape[0]), columns=np.arange(x.shape[1]))
-
-        if not melted:
-            x.columns.name = new_group_col
-            x.index.name = new_block_col
-            x[new_block_id_col] = np.arange(x.shape[0])
-            x = x.reset_index().melt(
-                id_vars=[new_block_col, new_block_id_col],
-                var_name=new_group_col,
-                value_name=new_y_col,
-            )
-
-        else:
-            x.rename(
-                columns={
-                    group_col: new_group_col,
-                    block_col: new_block_col,
-                    y_col: new_y_col,
-                    block_id_col: new_block_id_col,
-                },
-                inplace=True,
-            )
-
-    return x, new_y_col, new_group_col, new_block_col, new_block_id_col
+    pass
 
 
 def posthoc_conover(
@@ -182,7 +83,7 @@ def posthoc_conover(
     sort: bool = True,
 ) -> DataFrame:
     """Post hoc pairwise test for multiple comparisons of mean rank sums
-    (Conover´s test). May be used after Kruskal-Wallis one-way analysis of
+    (ConoverÂ´s test). May be used after Kruskal-Wallis one-way analysis of
     variance by ranks to do pairwise comparisons [1]_.
 
     Parameters
@@ -239,57 +140,7 @@ def posthoc_conover(
     >>> x = [[1,2,3,5,1], [12,31,54, np.nan], [10,12,6,74,11]]
     >>> sp.posthoc_conover(x, p_adjust = 'holm')
     """
-
-    def compare_conover(i, j):
-        diff = np.abs(x_ranks_avg.loc[i] - x_ranks_avg.loc[j])
-        B = 1.0 / x_lens.loc[i] + 1.0 / x_lens.loc[j]
-        D = (n - 1.0 - h_cor) / (n - x_len)
-        t_value = diff / np.sqrt(S2 * B * D)
-        p_value = 2.0 * ss.t.sf(np.abs(t_value), df=n - x_len)
-        return p_value
-
-    x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
-    x = x.sort_values(by=[_group_col, _val_col], ascending=True) if sort else x
-
-    n = len(x.index)
-    x_groups_unique = x[_group_col].unique()
-    x_len = x_groups_unique.size
-    x_lens = x.groupby(_group_col, observed=True)[_val_col].count()
-
-    x["ranks"] = x[_val_col].rank()
-    x_ranks_avg = x.groupby(_group_col, observed=True)["ranks"].mean()
-    x_ranks_sum = x.groupby(_group_col, observed=True)["ranks"].sum().to_numpy()
-
-    # ties
-    vals = x.groupby("ranks").count()[_val_col].to_numpy()
-    tie_sum = np.sum(vals[vals != 1] ** 3 - vals[vals != 1])
-    tie_sum = 0 if not tie_sum else tie_sum
-    x_ties = np.min([1.0, 1.0 - tie_sum / (n**3.0 - n)])
-
-    h = (12.0 / (n * (n + 1.0))) * np.sum(x_ranks_sum**2 / x_lens) - 3.0 * (n + 1.0)
-    h_cor = h / x_ties
-
-    if x_ties == 1:
-        S2 = n * (n + 1.0) / 12.0
-    else:
-        S2 = (1.0 / (n - 1.0)) * (np.sum(x["ranks"] ** 2.0) - (n * (((n + 1.0) ** 2.0) / 4.0)))
-
-    vs = np.zeros((x_len, x_len))
-    tri_upper = np.triu_indices(vs.shape[0], 1)
-    tri_lower = np.tril_indices(vs.shape[0], -1)
-    vs[:, :] = 0
-
-    combs = it.combinations(range(x_len), 2)
-
-    for i, j in combs:
-        vs[i, j] = compare_conover(x_groups_unique[i], x_groups_unique[j])
-
-    if p_adjust:
-        vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
-    vs[tri_lower] = np.transpose(vs)[tri_lower]
-    np.fill_diagonal(vs, 1)
-
-    return DataFrame(vs, index=x_groups_unique, columns=x_groups_unique)
+    pass
 
 
 def posthoc_dunn(
@@ -359,48 +210,7 @@ def posthoc_dunn(
     >>> x = [[1,2,3,5,1], [12,31,54, np.nan], [10,12,6,74,11]]
     >>> sp.posthoc_dunn(x, p_adjust = 'holm')
     """
-
-    def compare_dunn(i, j):
-        diff = np.abs(x_ranks_avg.loc[i] - x_ranks_avg.loc[j])
-        A = n * (n + 1.0) / 12.0
-        B = 1.0 / x_lens.loc[i] + 1.0 / x_lens.loc[j]
-        z_value = diff / np.sqrt((A - x_ties) * B)
-        p_value = 2.0 * ss.norm.sf(np.abs(z_value))
-        return p_value
-
-    x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
-    x = x.sort_values(by=[_group_col, _val_col], ascending=True) if sort else x
-
-    n = len(x.index)
-    x_groups_unique = x[_group_col].unique()
-    x_len = x_groups_unique.size
-    x_lens = x.groupby(_group_col, observed=True)[_val_col].count()
-
-    x["ranks"] = x[_val_col].rank()
-    x_ranks_avg = x.groupby(_group_col, observed=True)["ranks"].mean()
-
-    # ties
-    vals = x.groupby("ranks").count()[_val_col].to_numpy()
-    tie_sum = np.sum(vals[vals != 1] ** 3 - vals[vals != 1])
-    tie_sum = 0 if not tie_sum else tie_sum
-    x_ties = tie_sum / (12.0 * (n - 1))
-
-    vs = np.zeros((x_len, x_len))
-    combs = it.combinations(range(x_len), 2)
-
-    tri_upper = np.triu_indices(vs.shape[0], 1)
-    tri_lower = np.tril_indices(vs.shape[0], -1)
-    vs[:, :] = 0
-
-    for i, j in combs:
-        vs[i, j] = compare_dunn(x_groups_unique[i], x_groups_unique[j])
-
-    if p_adjust:
-        vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
-
-    vs[tri_lower] = np.transpose(vs)[tri_lower]
-    np.fill_diagonal(vs, 1)
-    return DataFrame(vs, index=x_groups_unique, columns=x_groups_unique)
+    pass
 
 
 def posthoc_nemenyi(
@@ -458,60 +268,7 @@ def posthoc_nemenyi(
     >>> x = [[1,2,3,5,1], [12,31,54, np.nan], [10,12,6,74,11]]
     >>> sp.posthoc_nemenyi(x)
     """
-
-    def compare_stats_chi(i, j):
-        diff = np.abs(x_ranks_avg.loc[i] - x_ranks_avg.loc[j])
-        A = n * (n + 1.0) / 12.0
-        B = 1.0 / x_lens.loc[i] + 1.0 / x_lens.loc[j]
-        chi = diff**2.0 / (A * B)
-        return chi
-
-    def compare_stats_tukey(i, j):
-        diff = np.abs(x_ranks_avg.loc[i] - x_ranks_avg.loc[j])
-        B = 1.0 / x_lens.loc[i] + 1.0 / x_lens.loc[j]
-        q = diff / np.sqrt((n * (n + 1.0) / 12.0) * B)
-        return q
-
-    x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
-    x = x.sort_values(by=[_group_col, _val_col], ascending=True) if sort else x
-
-    n = len(x.index)
-    x_groups_unique = x[_group_col].unique()
-    x_len = x_groups_unique.size
-    x_lens = x.groupby(_group_col, observed=True)[_val_col].count()
-
-    x["ranks"] = x[_val_col].rank()
-    x_ranks_avg = x.groupby(_group_col, observed=True)["ranks"].mean()
-
-    # ties
-    vals = x.groupby("ranks").count()[_val_col].to_numpy()
-    tie_sum = np.sum(vals[vals != 1] ** 3 - vals[vals != 1])
-    tie_sum = 0 if not tie_sum else tie_sum
-    x_ties = np.min([1.0, 1.0 - tie_sum / (n**3.0 - n)])
-
-    vs = np.zeros((x_len, x_len))
-    combs = it.combinations(range(x_len), 2)
-
-    tri_upper = np.triu_indices(vs.shape[0], 1)
-    tri_lower = np.tril_indices(vs.shape[0], -1)
-    vs[:, :] = 0
-
-    if dist == "chi":
-        for i, j in combs:
-            vs[i, j] = compare_stats_chi(x_groups_unique[i], x_groups_unique[j]) / x_ties
-
-        vs[tri_upper] = ss.chi2.sf(vs[tri_upper], x_len - 1)
-
-    elif dist == "tukey":
-        for i, j in combs:
-            vs[i, j] = compare_stats_tukey(x_groups_unique[i], x_groups_unique[j]) * np.sqrt(2.0)
-
-        vs[tri_upper] = ss.studentized_range.sf(vs[tri_upper], x_len, np.inf)
-
-    vs[tri_lower] = np.transpose(vs)[tri_lower]
-    np.fill_diagonal(vs, 1)
-
-    return DataFrame(vs, index=x_groups_unique, columns=x_groups_unique)
+    pass
 
 
 def posthoc_nemenyi_friedman(
@@ -597,39 +354,7 @@ def posthoc_nemenyi_friedman(
     >>> x = np.array([[31,27,24],[31,28,31],[45,29,46],[21,18,48],[42,36,46],[32,17,40]])
     >>> sp.posthoc_nemenyi_friedman(x)
     """
-
-    def compare_stats(i, j):
-        dif = np.abs(R[groups[i]] - R[groups[j]])
-        qval = dif / np.sqrt(k * (k + 1.0) / (6.0 * n))
-        return qval
-
-    x, _y_col, _group_col, _block_col, _block_id_col = __convert_to_block_df(
-        a, y_col, group_col, block_col, block_id_col, melted
-    )
-    x = x.sort_values(by=[_group_col, _block_col], ascending=True) if sort else x
-    x.dropna(inplace=True)
-
-    groups = x[_group_col].unique()
-    k = groups.size
-    n = x[_block_id_col].unique().size
-
-    x["mat"] = x.groupby(_block_id_col, observed=True)[_y_col].rank()
-    R = x.groupby(_group_col, observed=True)["mat"].mean()
-    vs = np.zeros((k, k))
-    combs = it.combinations(range(k), 2)
-
-    tri_upper = np.triu_indices(vs.shape[0], 1)
-    tri_lower = np.tril_indices(vs.shape[0], -1)
-    vs[:, :] = 0
-
-    for i, j in combs:
-        vs[i, j] = compare_stats(i, j)
-
-    vs *= np.sqrt(2.0)
-    vs[tri_upper] = ss.studentized_range.sf(vs[tri_upper], k, np.inf)
-    vs[tri_lower] = np.transpose(vs)[tri_lower]
-    np.fill_diagonal(vs, 1)
-    return DataFrame(vs, index=groups, columns=groups)
+    pass
 
 
 def posthoc_conover_friedman(
@@ -730,58 +455,7 @@ def posthoc_conover_friedman(
     >>> x = np.array([[31,27,24],[31,28,31],[45,29,46],[21,18,48],[42,36,46],[32,17,40]])
     >>> sp.posthoc_conover_friedman(x)
     """
-
-    def compare_stats(i, j):
-        dif = np.abs(R.loc[groups[i]] - R.loc[groups[j]])
-        tval = dif / np.sqrt(A) / np.sqrt(B)
-        pval = 2.0 * ss.t.sf(np.abs(tval), df=(m * n * k - k - n + 1)).item()
-        return pval
-
-    def compare_tukey(i, j):
-        dif = np.abs(R.loc[groups[i]] - R.loc[groups[j]])
-        qval = np.sqrt(2.0) * dif / np.sqrt(A) / np.sqrt(B)
-        pval = ss.studentized_range.sf(qval, k, np.inf).item()
-        return pval
-
-    x, _y_col, _group_col, _block_col, _block_id_col = __convert_to_block_df(
-        a, y_col, group_col, block_col, block_id_col, melted
-    )
-    x = x.sort_values(by=[_group_col, _block_col], ascending=True) if sort else x
-    x.dropna(inplace=True)
-
-    groups = x[_group_col].unique()
-    k = groups.size
-    n = x[_block_id_col].unique().size
-
-    x["mat"] = x.groupby(_block_id_col, observed=True)[_y_col].rank()
-    R = x.groupby(_group_col, observed=True)["mat"].sum()
-    A1 = (x["mat"] ** 2).sum()
-    m = 1
-    S2 = m / (m * k - 1.0) * (A1 - m * k * n * ((m * k + 1.0) ** 2.0) / 4.0)
-    T2 = 1.0 / S2 * (np.sum((R.to_numpy() - n * m * (m * k + 1.0) / 2.0) ** 2.0))
-    A = S2 * (2.0 * n * (m * k - 1.0)) / (m * n * k - k - n + 1.0)
-    B = 1.0 - T2 / (n * (m * k - 1.0))
-
-    vs = np.zeros((k, k))
-    combs = it.combinations(range(k), 2)
-
-    tri_upper = np.triu_indices(vs.shape[0], 1)
-    tri_lower = np.tril_indices(vs.shape[0], -1)
-    vs[:, :] = 0
-
-    if p_adjust == "single-step":
-        for i, j in combs:
-            vs[i, j] = compare_tukey(i, j)
-    else:
-        for i, j in combs:
-            vs[i, j] = compare_stats(i, j)
-
-        if p_adjust is not None:
-            vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
-
-    vs[tri_lower] = np.transpose(vs)[tri_lower]
-    np.fill_diagonal(vs, 1)
-    return DataFrame(vs, index=groups, columns=groups)
+    pass
 
 
 def posthoc_npm_test(
@@ -792,10 +466,10 @@ def posthoc_npm_test(
     nperm: int = 1000,
     sort: bool = False,
 ) -> DataFrame:
-    """Calculate pairwise comparisons using Nashimoto and Wright´s all-pairs
+    """Calculate pairwise comparisons using Nashimoto and WrightÂ´s all-pairs
     comparison procedure (NPM test) for simply ordered mean ranksums.
 
-    NPM test is basically an extension of Nemenyi´s procedure for testing
+    NPM test is basically an extension of NemenyiÂ´s procedure for testing
     increasingly ordered alternatives [1]_.
 
     Parameters
@@ -846,56 +520,7 @@ def posthoc_npm_test(
                       [132,141,156,160,172]])
     >>> sp.posthoc_npm_test(x)
     """
-    x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
-    x = x.sort_values(by=[_group_col], ascending=True) if sort else x
-    if alternative == "less":
-        x[_val_col] *= -1
-
-    groups = x[_group_col].unique()
-    k = groups.size
-    n = x.shape[0]
-    sigma = np.sqrt(n * (n + 1) / 12.0)
-
-    def compare(x, ix):
-        x0 = x.copy()
-        x0.loc[:, _val_col] = x0.loc[ix, _val_col].values
-        x0["ranks"] = x0[_val_col].rank()
-        ri = x0.groupby(_group_col, observed=True)["ranks"].mean()
-        ni = x0.groupby(_group_col, observed=True)[_val_col].count()
-        is_balanced = all(ni == n)
-        stat = np.ones((k, k))
-
-        for i in range(k - 1):
-            for j in range(i + 1, k):
-                m = np.arange(i, j)
-                if is_balanced:
-                    tmp = [
-                        (ri.loc[groups[j]] - ri.loc[groups[_mi]]) / (sigma / np.sqrt(n))
-                        for _mi in m
-                    ]
-                else:
-                    tmp = [
-                        (ri.loc[groups[j]] - ri.loc[groups[_mi]])
-                        / (sigma * np.sqrt(1.0 / ni.loc[groups[_mi]] + 1.0 / ni.loc[groups[j]]))
-                        for _mi in m
-                    ]
-                stat[j, i] = np.max(tmp)
-        return stat
-
-    stat = compare(x, x.index)
-
-    mt = np.zeros((nperm, k, k))
-    for i in range(nperm):
-        ix = np.random.permutation(x.index)
-        mt[i] = compare(x, ix)
-
-    p_values = (mt >= stat).sum(axis=0) / nperm
-
-    tri_upper = np.triu_indices(p_values.shape[0], 1)
-    p_values[tri_upper] = np.transpose(p_values)[tri_upper]
-    np.fill_diagonal(p_values, 1)
-
-    return DataFrame(p_values, index=groups, columns=groups)
+    pass
 
 
 def posthoc_siegel_friedman(
@@ -908,7 +533,7 @@ def posthoc_siegel_friedman(
     melted: bool = False,
     sort: bool = False,
 ) -> DataFrame:
-    """Siegel and Castellan´s All-Pairs Comparisons Test for Unreplicated Blocked
+    """Siegel and CastellanÂ´s All-Pairs Comparisons Test for Unreplicated Blocked
     Data. See authors' paper for additional information [1]_.
 
     Parameters
@@ -985,43 +610,7 @@ def posthoc_siegel_friedman(
     >>> x = np.array([[31,27,24],[31,28,31],[45,29,46],[21,18,48],[42,36,46],[32,17,40]])
     >>> sp.posthoc_siegel_friedman(x)
     """
-
-    def compare_stats(i, j):
-        dif = np.abs(R[groups[i]] - R[groups[j]])
-        zval = dif / np.sqrt(k * (k + 1.0) / (6.0 * n))
-        return zval
-
-    x, _y_col, _group_col, _block_col, _block_id_col = __convert_to_block_df(
-        a, y_col, group_col, block_col, block_id_col, melted
-    )
-    x = x.sort_values(by=[_group_col, _block_col], ascending=True) if sort else x
-    x.dropna(inplace=True)
-
-    groups = x[_group_col].unique()
-    k = groups.size
-    n = x[_block_id_col].unique().size
-
-    x["mat"] = x.groupby(_block_id_col, observed=True)[_y_col].rank()
-    R = x.groupby(_group_col, observed=True)["mat"].mean()
-
-    vs = np.zeros((k, k), dtype=float)
-    combs = it.combinations(range(k), 2)
-
-    tri_upper = np.triu_indices(vs.shape[0], 1)
-    tri_lower = np.tril_indices(vs.shape[0], -1)
-    vs[:, :] = 0
-
-    for i, j in combs:
-        vs[i, j] = compare_stats(i, j)
-    vs = 2.0 * ss.norm.sf(np.abs(vs))
-    vs[vs > 1] = 1.0
-
-    if p_adjust:
-        vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
-
-    vs[tri_lower] = np.transpose(vs)[tri_lower]
-    np.fill_diagonal(vs, 1)
-    return DataFrame(vs, index=groups, columns=groups)
+    pass
 
 
 def posthoc_miller_friedman(
@@ -1033,7 +622,7 @@ def posthoc_miller_friedman(
     melted: bool = False,
     sort: bool = False,
 ) -> DataFrame:
-    """Miller´s All-Pairs Comparisons Test for Unreplicated Blocked Data.
+    """MillerÂ´s All-Pairs Comparisons Test for Unreplicated Blocked Data.
     The p-values are computed from the chi-square distribution [1]_, [2]_,
     [3]_.
 
@@ -1104,39 +693,7 @@ def posthoc_miller_friedman(
     >>> x = np.array([[31,27,24],[31,28,31],[45,29,46],[21,18,48],[42,36,46],[32,17,40]])
     >>> sp.posthoc_miller_friedman(x)
     """
-
-    def compare_stats(i, j):
-        dif = np.abs(R[groups[i]] - R[groups[j]])
-        qval = dif / np.sqrt(k * (k + 1.0) / (6.0 * n))
-        return qval
-
-    x, _y_col, _group_col, _block_col, _block_id_col = __convert_to_block_df(
-        a, y_col, group_col, block_col, block_id_col, melted
-    )
-    x = x.sort_values(by=[_group_col, _block_col], ascending=True) if sort else x
-    x.dropna(inplace=True)
-
-    groups = x[_group_col].unique()
-    k = groups.size
-    n = x[_block_id_col].unique().size
-
-    x["mat"] = x.groupby(_block_id_col, observed=True)[_y_col].rank()
-    R = x.groupby(_group_col, observed=True)["mat"].mean()
-
-    vs = np.zeros((k, k), dtype=float)
-    combs = it.combinations(range(k), 2)
-
-    tri_lower = np.tril_indices(vs.shape[0], -1)
-    vs[:, :] = 0
-
-    for i, j in combs:
-        vs[i, j] = compare_stats(i, j)
-    vs = vs**2
-    vs = ss.chi2.sf(vs, k - 1)
-
-    vs[tri_lower] = np.transpose(vs)[tri_lower]
-    np.fill_diagonal(vs, 1)
-    return DataFrame(vs, index=groups, columns=groups)
+    pass
 
 
 def posthoc_durbin(
@@ -1224,52 +781,7 @@ def posthoc_durbin(
     >>> x = np.array([[31,27,24],[31,28,31],[45,29,46],[21,18,48],[42,36,46],[32,17,40]])
     >>> sp.posthoc_durbin(x)
     """
-    x, _y_col, _group_col, _block_col, _block_id_col = __convert_to_block_df(
-        a, y_col, group_col, block_col, block_id_col, melted
-    )
-
-    def compare_stats(i, j):
-        dif = np.abs(rj[groups[i]] - rj[groups[j]])
-        tval = dif / denom
-        pval = 2.0 * ss.t.sf(np.abs(tval), df=df)
-        return pval
-
-    x = x.sort_values(by=[_block_col, _group_col], ascending=True) if sort else x
-    x.dropna(inplace=True)
-
-    groups = x[_group_col].unique()
-    t = len(groups)
-    b = x[_block_id_col].unique().size
-    r = b
-    k = t
-    x["y_ranked"] = x.groupby(_block_id_col, observed=True)[_y_col].rank()
-    rj = x.groupby(_group_col, observed=True)["y_ranked"].sum()
-    A = (x["y_ranked"] ** 2).sum()
-    C = (b * k * (k + 1) ** 2) / 4.0
-    D = (rj.to_numpy() ** 2).sum() - r * C
-    T1 = (t - 1) / (A - C) * D
-    denom = np.sqrt(((A - C) * 2 * r) / (b * k - b - t + 1) * (1 - T1 / (b * (k - 1))))
-    df = b * k - b - t + 1
-    print(t, b, r, k)
-    print(A, C, D, T1)
-    print(denom, df)
-
-    vs = np.zeros((t, t), dtype=float)
-    combs = it.combinations(range(t), 2)
-
-    tri_upper = np.triu_indices(vs.shape[0], 1)
-    tri_lower = np.tril_indices(vs.shape[0], -1)
-    vs[:, :] = 0
-
-    for i, j in combs:
-        vs[i, j] = compare_stats(i, j)
-
-    if p_adjust:
-        vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
-
-    vs[tri_lower] = np.transpose(vs)[tri_lower]
-    np.fill_diagonal(vs, 1)
-    return DataFrame(vs, index=groups, columns=groups)
+    pass
 
 
 def posthoc_anderson(
@@ -1336,41 +848,7 @@ def posthoc_anderson(
     >>> x = np.array([[2.9, 3.0, 2.5, 2.6, 3.2], [3.8, 2.7, 4.0, 2.4], [2.8, 3.4, 3.7, 2.2, 2.0]])
     >>> sp.posthoc_anderson(x)
     """
-    x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
-    x = x.sort_values(by=[_group_col], ascending=True) if sort else x
-
-    groups = x[_group_col].unique()
-    k = groups.size
-    vs = np.zeros((k, k), dtype=float)
-    combs = it.combinations(range(k), 2)
-
-    tri_upper = np.triu_indices(vs.shape[0], 1)
-    tri_lower = np.tril_indices(vs.shape[0], -1)
-    vs[:, :] = 0
-
-    _anderson_kwargs = (
-        {"variant": "midrank" if midrank else "right"}
-        if "variant" in inspect.signature(ss.anderson_ksamp).parameters
-        else {"midrank": midrank}
-    )
-
-    for i, j in combs:
-        result = ss.anderson_ksamp(
-            [
-                x.loc[x[_group_col] == groups[i], _val_col],
-                x.loc[x[_group_col] == groups[j], _val_col],
-            ],
-            **_anderson_kwargs,
-            method=ss.PermutationMethod(),
-        )
-        vs[i, j] = result.pvalue if hasattr(result, "pvalue") else result[2]
-
-    if p_adjust:
-        vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
-
-    vs[tri_lower] = np.transpose(vs)[tri_lower]
-    np.fill_diagonal(vs, 1)
-    return DataFrame(vs, index=groups, columns=groups)
+    pass
 
 
 def posthoc_quade(
@@ -1466,71 +944,7 @@ def posthoc_quade(
     >>> x = np.array([[31,27,24],[31,28,31],[45,29,46],[21,18,48],[42,36,46],[32,17,40]])
     >>> sp.posthoc_quade(x)
     """
-
-    def compare_stats_t(i, j):
-        dif = np.abs(S[groups[i]] - S[groups[j]])
-        tval = dif / denom
-        pval = 2.0 * ss.t.sf(np.abs(tval), df=(b - 1) * (k - 1))
-        return pval
-
-    def compare_stats_norm(i, j):
-        dif = np.abs(W[groups[i]] * ff - W[groups[j]] * ff)
-        zval = dif / denom
-        pval = 2.0 * ss.norm.sf(np.abs(zval))
-        return pval
-
-    x, _y_col, _group_col, _block_col, _block_id_col = __convert_to_block_df(
-        a, y_col, group_col, block_col, block_id_col, melted
-    )
-
-    x = x.sort_values(by=[_block_col, _group_col], ascending=True) if sort else x
-    x.dropna(inplace=True)
-
-    groups = x[_group_col].unique()
-    k = len(groups)
-    b = x[_block_id_col].unique().size
-
-    x["r"] = x.groupby(_block_id_col, observed=True)[_y_col].rank()
-    q = Series(
-        x.groupby(_block_id_col, observed=True)[_y_col].max()
-        - x.groupby(_block_id_col, observed=True)[_y_col].min().to_numpy()
-    ).rank()
-    x["rr"] = x["r"] - (k + 1) / 2
-    x["s"] = x.apply(lambda row: row["rr"] * q[row[_block_id_col]], axis=1)
-    x["w"] = x.apply(lambda row: row["r"] * q[row[_block_id_col]], axis=1)
-
-    A = (x["s"] ** 2).sum()
-    S = x.groupby(_group_col, observed=True)["s"].sum()
-    B = np.sum(S.to_numpy() ** 2) / b
-    W = x.groupby(_group_col, observed=True)["w"].sum()
-
-    vs = np.zeros((k, k), dtype=float)
-    combs = it.combinations(range(k), 2)
-
-    tri_upper = np.triu_indices(vs.shape[0], 1)
-    tri_lower = np.tril_indices(vs.shape[0], -1)
-    vs[:, :] = 0
-
-    if dist == "t":
-        denom = np.sqrt((2 * b * (A - B)) / ((b - 1) * (k - 1)))
-
-        for i, j in combs:
-            vs[i, j] = compare_stats_t(i, j)
-
-    else:
-        n = b * k
-        denom = np.sqrt((k * (k + 1.0) * (2.0 * n + 1.0) * (k - 1.0)) / (18.0 * n * (n + 1.0)))
-        ff = 1.0 / (b * (b + 1.0) / 2.0)
-
-        for i, j in combs:
-            vs[i, j] = compare_stats_norm(i, j)
-
-    if p_adjust:
-        vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
-
-    vs[tri_lower] = np.transpose(vs)[tri_lower]
-    np.fill_diagonal(vs, 1)
-    return DataFrame(vs, index=groups, columns=groups)
+    pass
 
 
 def posthoc_vanwaerden(
@@ -1606,44 +1020,7 @@ def posthoc_vanwaerden(
     >>> x = np.array([[10,'a'], [59,'a'], [76,'b'], [10, 'b']])
     >>> sp.posthoc_vanwaerden(x, val_col = 0, group_col = 1)
     """
-    x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
-    x = x.sort_values(by=[_group_col], ascending=True) if sort else x
-
-    groups = x[_group_col].unique()
-    n = x[_val_col].size
-    k = groups.size
-    r = ss.rankdata(x[_val_col])
-    x["z_scores"] = ss.norm.ppf(r / (n + 1))
-
-    aj = x.groupby(_group_col, observed=True)["z_scores"].sum().to_numpy()
-    nj = x.groupby(_group_col, observed=True)["z_scores"].count()
-    s2 = (1.0 / (n - 1.0)) * (x["z_scores"] ** 2.0).sum()
-    sts = (1.0 / s2) * np.sum(aj**2.0 / nj)
-    A = aj / nj
-
-    vs = np.zeros((k, k), dtype=float)
-    combs = it.combinations(range(k), 2)
-
-    tri_upper = np.triu_indices(vs.shape[0], 1)
-    tri_lower = np.tril_indices(vs.shape[0], -1)
-    vs[:, :] = 0
-
-    def compare_stats(i, j):
-        dif = np.abs(A[groups[i]] - A[groups[j]])
-        B = 1.0 / nj[groups[i]] + 1.0 / nj[groups[j]]
-        tval = dif / np.sqrt(s2 * (n - 1.0 - sts) / (n - k) * B)
-        pval = 2.0 * ss.t.sf(np.abs(tval), df=n - k)
-        return pval
-
-    for i, j in combs:
-        vs[i, j] = compare_stats(i, j)
-
-    if p_adjust:
-        vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
-
-    vs[tri_lower] = np.transpose(vs)[tri_lower]
-    np.fill_diagonal(vs, 1)
-    return DataFrame(vs, index=groups, columns=groups)
+    pass
 
 
 def posthoc_dunnett(
@@ -1701,35 +1078,11 @@ def posthoc_dunnett(
 
     References
     ----------
-    .. [1] Charles W. Dunnett (1955). “A Multiple Comparison Procedure for Comparing Several Treatments with a Control.”
+    .. [1] Charles W. Dunnett (1955). â€œA Multiple Comparison Procedure for Comparing Several Treatments with a Control.â€�
     .. [2] https://en.wikipedia.org/wiki/Dunnett%27s_test
     .. [3] https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.dunnett.html#id1
     """
-    x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
-    x = x.sort_values(by=[_group_col], ascending=True) if sort else x
-    x = x.set_index(_group_col)[_val_col]
-    x_embedded = x.groupby(_group_col, observed=True).agg(lambda y: y.dropna().tolist())
-    control_data = x_embedded.loc[control]
-    treatment_data = x_embedded.drop(control)
-
-    pvals = ss.dunnett(*treatment_data, control=control_data, alternative=alternative).pvalue
-
-    multi_index = MultiIndex.from_product([[control], treatment_data.index.tolist()])
-    dunnett_sr = Series(pvals, index=multi_index)
-
-    if not to_matrix:
-        return dunnett_sr
-
-    else:
-        levels = x.index.unique().to_numpy()
-        result_df = DataFrame(index=levels, columns=levels)
-
-        for pair in dunnett_sr.index:
-            a, b = pair
-            result_df.loc[a, b] = dunnett_sr[pair]
-            result_df.loc[b, a] = dunnett_sr[pair]
-        result_df.loc[control, control] = 1.0
-        return result_df
+    pass
 
 
 def posthoc_ttest(
@@ -1811,47 +1164,7 @@ def posthoc_ttest(
            [ 0.04600899, -1.        ,  0.6327077 ],
            [ 0.31269089,  0.6327077 , -1.        ]])
     """
-    x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
-    x = x.sort_values(by=[_group_col], ascending=True) if sort else x
-
-    groups = x[_group_col].unique()
-    k = groups.size
-    xg = x.groupby(by=_group_col, observed=True)[_val_col]
-
-    vs = np.zeros((k, k), dtype=float)
-    tri_upper = np.triu_indices(vs.shape[0], 1)
-    tri_lower = np.tril_indices(vs.shape[0], -1)
-    vs[:, :] = 0
-    combs = it.combinations(range(k), 2)
-
-    if pool_sd:
-        ni = xg.count()
-        m = xg.mean()
-        sd = xg.std(ddof=1)
-        deg_f = ni - 1.0
-        total_deg_f = np.sum(deg_f)
-        pooled_sd = np.sqrt(np.sum(sd**2.0 * deg_f) / total_deg_f)
-
-        def compare_pooled(i, j):
-            diff = m.iloc[i] - m.iloc[j]
-            se_diff = pooled_sd * np.sqrt(1.0 / ni.iloc[i] + 1.0 / ni.iloc[j])
-            t_value = diff / se_diff
-            return 2.0 * ss.t.cdf(-np.abs(t_value), total_deg_f)
-
-        for i, j in combs:
-            vs[i, j] = compare_pooled(i, j)
-    else:
-        for i, j in combs:
-            vs[i, j] = ss.ttest_ind(
-                xg.get_group(groups[i]), xg.get_group(groups[j]), equal_var=equal_var
-            )[1]
-
-    if p_adjust:
-        vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
-
-    vs[tri_lower] = np.transpose(vs)[tri_lower]
-    np.fill_diagonal(vs, 1)
-    return DataFrame(vs, index=groups, columns=groups)
+    pass
 
 
 def posthoc_tukey_hsd(
@@ -1892,18 +1205,7 @@ def posthoc_tukey_hsd(
     >>> g = [['a'] * 5, ['b'] * 5, ['c'] * 5]
     >>> sp.posthoc_tukey_hsd(np.concatenate(x), np.concatenate(g))
     """
-    x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
-    x = x.sort_values(by=[_group_col, _val_col], ascending=True) if sort else x
-    groups = x[_group_col].unique()
-
-    results = ss.tukey_hsd(
-        *[
-            x.loc[idx, _val_col].to_numpy()
-            for idx in x.groupby(_group_col, observed=True).groups.values()
-        ]
-    )
-
-    return DataFrame(results.pvalue, index=groups, columns=groups)
+    pass
 
 
 def posthoc_mannwhitney(
@@ -1975,33 +1277,7 @@ def posthoc_mannwhitney(
     >>> x = [[1,2,3,4,5], [35,31,75,40,21], [10,6,9,6,1]]
     >>> sp.posthoc_mannwhitney(x, p_adjust = 'holm')
     """
-    x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
-    x = x.sort_values(by=[_group_col, _val_col], ascending=True) if sort else x
-
-    groups = x[_group_col].unique()
-    x_len = groups.size
-    vs = np.zeros((x_len, x_len))
-    xg = x.groupby(_group_col, observed=True)[_val_col]
-    tri_upper = np.triu_indices(vs.shape[0], 1)
-    tri_lower = np.tril_indices(vs.shape[0], -1)
-    vs[:, :] = 0
-
-    combs = it.combinations(range(x_len), 2)
-
-    for i, j in combs:
-        vs[i, j] = ss.mannwhitneyu(
-            xg.get_group(groups[i]),
-            xg.get_group(groups[j]),
-            use_continuity=use_continuity,
-            alternative=alternative,
-        )[1]
-
-    if p_adjust:
-        vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
-
-    vs[tri_lower] = np.transpose(vs)[tri_lower]
-    np.fill_diagonal(vs, 1)
-    return DataFrame(vs, index=groups, columns=groups)
+    pass
 
 
 def posthoc_wilcoxon(
@@ -2087,33 +1363,7 @@ def posthoc_wilcoxon(
     >>> x = [[1,2,3,4,5], [35,31,75,40,21], [10,6,9,6,1]]
     >>> sp.posthoc_wilcoxon(x)
     """
-    x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
-    x = x.sort_values(by=[_group_col, _val_col], ascending=True) if sort else x
-
-    groups = x[_group_col].unique()
-    x_len = groups.size
-    vs = np.zeros((x_len, x_len))
-    xg = x.groupby(_group_col, observed=True)[_val_col]
-    tri_upper = np.triu_indices(vs.shape[0], 1)
-    tri_lower = np.tril_indices(vs.shape[0], -1)
-    vs[:, :] = 0
-
-    combs = it.combinations(range(x_len), 2)
-
-    for i, j in combs:
-        vs[i, j] = ss.wilcoxon(
-            xg.get_group(groups[i]),
-            xg.get_group(groups[j]),
-            zero_method=zero_method,
-            method=method,
-            correction=correction,
-        )[1]
-
-    if p_adjust:
-        vs[tri_upper] = multipletests(vs[tri_upper], method=p_adjust)[1]
-    vs[tri_lower] = np.transpose(vs)[tri_lower]
-    np.fill_diagonal(vs, 1)
-    return DataFrame(vs, index=groups, columns=groups)
+    pass
 
 
 def posthoc_scheffe(
@@ -2159,7 +1409,7 @@ def posthoc_scheffe(
 
     References
     ----------
-    .. [1] J. Bortz (1993) Statistik für Sozialwissenschaftler. 4. Aufl., Berlin:
+    .. [1] J. Bortz (1993) Statistik fÃ¼r Sozialwissenschaftler. 4. Aufl., Berlin:
         Springer.
 
     .. [2] L. Sachs (1997) Angewandte Statistik, New York: Springer.
@@ -2175,37 +1425,7 @@ def posthoc_scheffe(
     >>> x = x.melt(var_name='groups', value_name='values')
     >>> sp.posthoc_scheffe(x, val_col='values', group_col='groups')
     """
-    x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
-    x = x.sort_values(by=[_group_col], ascending=True) if sort else x
-
-    groups = x[_group_col].unique()
-    x_grouped = x.groupby(_group_col, observed=True)[_val_col]
-    ni = x_grouped.count()
-    xi = x_grouped.mean()
-    si = x_grouped.var()
-    n = ni.sum()
-    sin = 1.0 / (n - groups.size) * np.sum(si * (ni - 1.0))
-
-    def compare(i, j):
-        dif = xi.loc[i] - xi.loc[j]
-        A = sin * (1.0 / ni.loc[i] + 1.0 / ni.loc[j]) * (groups.size - 1.0)
-        f_val = dif**2.0 / A
-        return f_val
-
-    vs = np.zeros((groups.size, groups.size), dtype=float)
-    tri_lower = np.tril_indices(vs.shape[0], -1)
-    vs[:, :] = 0
-
-    combs = it.combinations(range(groups.size), 2)
-
-    for i, j in combs:
-        vs[i, j] = compare(groups[i], groups[j])
-
-    vs[tri_lower] = np.transpose(vs)[tri_lower]
-    p_values = ss.f.sf(vs, groups.size - 1.0, n - groups.size)
-
-    np.fill_diagonal(p_values, 1)
-    return DataFrame(p_values, index=groups, columns=groups)
+    pass
 
 
 def posthoc_tamhane(
@@ -2269,65 +1489,7 @@ def posthoc_tamhane(
     >>> x = x.melt(var_name='groups', value_name='values')
     >>> sp.posthoc_tamhane(x, val_col='values', group_col='groups')
     """
-    x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
-    x = x.sort_values(by=[_group_col], ascending=True) if sort else x
-
-    groups = x[_group_col].unique()
-    x_grouped = x.groupby(_group_col, observed=True)[_val_col]
-    ni = x_grouped.count()
-    xi = x_grouped.mean()
-    si = x_grouped.var()
-
-    def compare(i, j):
-        dif = xi[i] - xi[j]
-        A = si[i] / ni[i] + si[j] / ni[j]
-        t_val = dif / np.sqrt(A)
-        if welch:
-            df = A**2.0 / (
-                si[i] ** 2.0 / (ni[i] ** 2.0 * (ni[i] - 1.0))
-                + si[j] ** 2.0 / (ni[j] ** 2.0 * (ni[j] - 1.0))
-            )
-        else:
-            # checks according to Tamhane (1979, p. 474)
-            ok1 = (9.0 / 10.0 <= ni[i] / ni[j]) and (ni[i] / ni[j] <= 10.0 / 9.0)
-            ok2 = (9.0 / 10.0 <= (si[i] / ni[i]) / (si[j] / ni[j])) and (
-                (si[i] / ni[i]) / (si[j] / ni[j]) <= 10.0 / 9.0
-            )
-            ok3 = (
-                (4.0 / 5.0 <= ni[i] / ni[j])
-                and (ni[i] / ni[j] <= 5.0 / 4.0)
-                and (1.0 / 2.0 <= (si[i] / ni[i]) / (si[j] / ni[j]))
-                and ((si[i] / ni[i]) / (si[j] / ni[j]) <= 2.0)
-            )
-            ok4 = (
-                (2.0 / 3.0 <= ni[i] / ni[j])
-                and (ni[i] / ni[j] <= 3.0 / 2.0)
-                and (3.0 / 4.0 <= (si[i] / ni[i]) / (si[j] / ni[j]))
-                and ((si[i] / ni[i]) / (si[j] / ni[j]) <= 4.0 / 3.0)
-            )
-            OK = any([ok1, ok2, ok3, ok4])
-            if not OK:
-                print("Sample sizes or standard errors are not balanced. T2 test is recommended.")
-            df = ni[i] + ni[j] - 2.0
-        p_val = 2.0 * ss.t.sf(np.abs(t_val), df=df)
-        return p_val
-
-    vs = np.zeros((groups.size, groups.size), dtype=float)
-    tri_upper = np.triu_indices(vs.shape[0], 1)
-    tri_lower = np.tril_indices(vs.shape[0], -1)
-    vs[:, :] = 0
-
-    combs = it.combinations(range(groups.size), 2)
-
-    for i, j in combs:
-        vs[i, j] = compare(groups[i], groups[j])
-
-    vs[tri_upper] = 1.0 - (1.0 - vs[tri_upper]) ** groups.size
-    vs[tri_lower] = np.transpose(vs)[tri_lower]
-    vs[vs > 1] = 1
-
-    np.fill_diagonal(vs, 1)
-    return DataFrame(vs, index=groups, columns=groups)
+    pass
 
 
 def posthoc_tukey(
@@ -2385,38 +1547,7 @@ def posthoc_tukey(
     >>> x = x.melt(var_name='groups', value_name='values')
     >>> sp.posthoc_tukey(x, val_col='values', group_col='groups')
     """
-    x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
-    x = x.sort_values(by=[_group_col], ascending=True) if sort else x
-    groups = x[_group_col].unique()
-    x_grouped = x.groupby(_group_col, observed=True)[_val_col]
-
-    ni = x_grouped.count()
-    n = ni.sum()
-    xi = x_grouped.mean()
-    si = x_grouped.var()
-    sin = 1.0 / (n - groups.size) * np.sum(si * (ni - 1))
-
-    def compare(i, j):
-        dif = xi[i] - xi[j]
-        A = sin * 0.5 * (1.0 / ni.loc[i] + 1.0 / ni.loc[j])
-        q_val = dif / np.sqrt(A)
-        return q_val
-
-    vs = np.zeros((groups.size, groups.size), dtype=float)
-    tri_upper = np.triu_indices(vs.shape[0], 1)
-    tri_lower = np.tril_indices(vs.shape[0], -1)
-    vs[:, :] = 0
-
-    combs = it.combinations(range(groups.size), 2)
-
-    for i, j in combs:
-        vs[i, j] = compare(groups[i], groups[j])
-
-    vs[tri_upper] = ss.studentized_range.sf(np.abs(vs[tri_upper]), groups.size, n - groups.size)
-    vs[tri_lower] = np.transpose(vs)[tri_lower]
-
-    np.fill_diagonal(vs, 1)
-    return DataFrame(vs, index=groups, columns=groups)
+    pass
 
 
 def posthoc_dscf(
@@ -2480,43 +1611,4 @@ def posthoc_dscf(
     >>> x = x.melt(var_name='groups', value_name='values')
     >>> sp.posthoc_dscf(x, val_col='values', group_col='groups')
     """
-    x, _val_col, _group_col = __convert_to_df(a, val_col, group_col)
-    x = x.sort_values(by=[_group_col], ascending=True) if sort else x
-    groups = x[_group_col].unique()
-    x_grouped = x.groupby(_group_col, observed=True)[_val_col]
-    n = x_grouped.count()
-    k = groups.size
-
-    def get_ties(x):
-        t = x.value_counts().values
-        c = np.sum((t**3 - t) / 12.0)
-        return c
-
-    def compare(i, j):
-        ni = n.loc[i]
-        nj = n.loc[j]
-        x_raw = x.loc[(x[_group_col] == i) | (x[_group_col] == j)].copy()
-        x_raw["ranks"] = x_raw.loc[:, _val_col].rank()
-        r = x_raw.groupby(_group_col, observed=True)["ranks"].sum().loc[[j, i]]
-        u = np.array([nj * ni + (nj * (nj + 1) / 2), nj * ni + (ni * (ni + 1) / 2)]) - r
-        u_min = np.min(u)
-        s = ni + nj
-        var = (nj * ni / (s * (s - 1.0))) * ((s**3 - s) / 12.0 - get_ties(x_raw["ranks"]))
-        p = np.sqrt(2.0) * (u_min - nj * ni / 2.0) / np.sqrt(var)
-        return p
-
-    vs = np.zeros((k, k))
-    tri_upper = np.triu_indices(vs.shape[0], 1)
-    tri_lower = np.tril_indices(vs.shape[0], -1)
-    vs[:, :] = 0
-
-    combs = it.combinations(range(k), 2)
-
-    for i, j in combs:
-        vs[i, j] = compare(groups[i], groups[j])
-
-    vs[tri_upper] = ss.studentized_range.sf(np.abs(vs[tri_upper]), k, np.inf)
-    vs[tri_lower] = np.transpose(vs)[tri_lower]
-
-    np.fill_diagonal(vs, 1)
-    return DataFrame(vs, index=groups, columns=groups)
+    pass

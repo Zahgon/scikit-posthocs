@@ -72,107 +72,7 @@ def test_mackwolfe(
     >>> x = [[22, 23, 35], [60, 59, 54], [98, 78, 50], [60, 82, 59], [22, 44, 33], [23, 21, 25]]
     >>> sp.posthoc_mackwolfe(x)
     """
-    x, _val_col, _group_col = __convert_to_df(data, val_col, group_col)
-
-    if not sort:
-        x[_group_col] = Categorical(x[_group_col], categories=x[_group_col].unique(), ordered=True)
-    x.sort_values(by=[_group_col], ascending=True, inplace=True)
-
-    k = x[_group_col].unique().size
-
-    if p and p > k:
-        print("Selected 'p' > number of groups:", str(p), " > ", str(k))
-        return (np.nan, np.nan)
-    elif p is not None and p < 1:
-        print("Selected 'p' < 1: ", str(p))
-        return (np.nan, np.nan)
-
-    Rij = x[_val_col].rank()
-    n = cast(Series, x.groupby(_group_col, observed=True)[_val_col].count())
-
-    def _fn(Ri, Rj):
-        return np.sum(Ri.apply(lambda x: Rj[Rj > x].size))
-
-    def _ustat(Rij, g, k):
-        levels = np.unique(g)
-        U = np.identity(k)
-
-        for i in range(k):
-            for j in range(i):
-                U[i, j] = _fn(Rij[x[_group_col] == levels[i]], Rij[x[_group_col] == levels[j]])
-                U[j, i] = _fn(Rij[x[_group_col] == levels[j]], Rij[x[_group_col] == levels[i]])
-
-        return U
-
-    def _ap(p, U) -> float:
-        tmp1 = 0.0
-        if p > 0:
-            for i in range(p):
-                for j in range(i + 1, p + 1):
-                    tmp1 += U[i, j]
-        tmp2 = 0.0
-        if p < k:
-            for i in range(p, k):
-                for j in range(i + 1, k):
-                    tmp2 += U[j, i]
-
-        return tmp1 + tmp2
-
-    def _n1(p: int, n: Series) -> float:
-        return np.sum(n[: p + 1])
-
-    def _n2(p: int, n: Series) -> float:
-        return np.sum(n[p:k])
-
-    def _mean_at(p, n) -> float:
-        N1 = _n1(p, n)
-        N2 = _n2(p, n)
-        return (N1**2.0 + N2**2.0 - np.sum(n**2.0) - n.iloc[p] ** 2.0) / 4.0
-
-    def _var_at(p: int, n: Series) -> float:
-        N1 = _n1(p, n)
-        N2 = _n2(p, n)
-        N = np.sum(n)
-
-        var = (
-            2.0 * (N1**3 + N2**3)
-            + 3.0 * (N1**2 + N2**2)
-            - np.sum(n**2 * (2 * n + 3.0))
-            - n.iloc[p] ** 2.0 * (2.0 * n.iloc[p] + 3.0)
-            + 12.0 * n.iloc[p] * N1 * N2
-            - 12.0 * n.iloc[p] ** 2.0 * N
-        ) / 72.0
-        return var
-
-    if p:
-        # if (x.groupby(_val_col).count() > 1).any().any():
-        #    print("Ties are present")
-        U = _ustat(Rij, x[_group_col], k)
-        est = _ap(p, U)
-        mean = _mean_at(p, n)
-        sd = np.sqrt(_var_at(p, n))
-        stat = (est - mean) / sd
-        p_value = ss.norm.sf(stat).item()
-    else:
-        U = _ustat(Rij, x[_group_col], k)
-        Ap = np.array([_ap(i, U) for i in range(k)]).ravel()
-        mean = np.array([_mean_at(i, n) for i in range(k)]).ravel()
-        var = np.array([_var_at(i, n) for i in range(k)]).ravel()
-        A = (Ap - mean) / np.sqrt(var)
-        stat = float(np.max(A))
-
-        mt = []
-        for _ in range(n_perm):
-            ix = Series(np.random.permutation(Rij))
-            uix = _ustat(ix, x[_group_col], k)
-            apix = np.array([_ap(i, uix) for i in range(k)])
-            astarix = (apix - mean) / np.sqrt(var)
-            mt.append(np.max(astarix))
-
-        mt = np.array(mt)
-        p_value = mt[mt > stat].size / n_perm
-
-    return p_value, stat
+    pass
 
 
 def test_osrt(
@@ -228,46 +128,7 @@ def test_osrt(
     >>> x = x.melt(var_name='groups', value_name='values')
     >>> sp.test_osrt(x, val_col='values', group_col='groups')
     """
-    x, _val_col, _group_col = __convert_to_df(data, val_col, group_col)
-
-    if not sort:
-        x[_group_col] = Categorical(x[_group_col], categories=x[_group_col].unique(), ordered=True)
-
-    x.sort_values(by=[_group_col], ascending=True, inplace=True)
-    groups = np.unique(x[_group_col])
-    x_grouped = x.groupby(_group_col, observed=True)[_val_col]
-
-    xi = x_grouped.mean()
-    ni = x_grouped.count()
-    k = groups.size
-    n = len(x.index)
-    df = n - k
-
-    sigma2 = 0
-    c = -1
-
-    for i in range(k):
-        for j in range(ni.iloc[i]):
-            c += 1
-            sigma2 += (x[_val_col].iloc[c] - xi.iloc[i]) ** 2.0 / df
-
-    sigma = np.sqrt(sigma2)
-
-    def compare(i, j):
-        dif = xi.loc[groups[j]] - xi.loc[groups[i]]
-        A = sigma / np.sqrt(2.0) * np.sqrt(1.0 / ni[groups[j]] + 1.0 / ni[groups[i]])
-        qval = np.abs(dif) / A
-        return qval
-
-    vs = np.zeros((k, k), dtype=float)
-    combs = it.combinations(range(k), 2)
-
-    for i, j in combs:
-        vs[i, j] = compare(i, j)
-
-    stat = np.max(vs)
-    pval = ss.studentized_range.sf(stat, k, df)
-    return pval, stat, df
+    pass
 
 
 def test_durbin(
@@ -343,32 +204,4 @@ def test_durbin(
     >>> x = np.array([[31,27,24],[31,28,31],[45,29,46],[21,18,48],[42,36,46],[32,17,40]])
     >>> sp.test_durbin(x)
     """
-    x, _y_col, _group_col, _block_col, _block_id_col = __convert_to_block_df(
-        data, y_col, group_col, block_col, block_id_col, melted
-    )
-
-    groups = x[_group_col].unique()
-    blocks = x[_block_id_col].unique()
-    if not sort:
-        x[_group_col] = Categorical(x[_group_col], categories=groups, ordered=True)
-        x[_block_col] = Categorical(x[_block_col], categories=blocks, ordered=True)
-    x.sort_values(by=[_block_col, _group_col], ascending=True, inplace=True)
-    x.dropna(inplace=True)
-
-    t = len(groups)
-    b = len(blocks)
-    r = float(b)
-    k = float(t)
-
-    x["y_ranks"] = x.groupby(_block_id_col, observed=True)[_y_col].rank()
-    rs = x.groupby(_group_col, observed=True)["y_ranks"].sum().to_numpy()
-
-    A = float(np.sum(x["y_ranks"] ** 2.0))
-    C = float(b * k * (k + 1) ** 2.0) / 4.0
-    D = float(np.sum(rs**2.0)) - r * C
-    T1 = (t - 1.0) / (A - C) * D
-    stat = T1
-    df = t - 1
-    pval = ss.chi2.sf(stat, df).item()
-
-    return pval, stat, df
+    pass

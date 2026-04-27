@@ -41,13 +41,7 @@ def sign_array(p_values: Union[List, np.ndarray, DataFrame], alpha: float = 0.05
            [ 1, -1,  0],
            [ 1,  0, -1]])
     """
-    sig_array = np.array(p_values, dtype=float)
-    sig_array[sig_array == 0] = 1e-10
-    sig_array[sig_array > alpha] = 0
-    sig_array[(sig_array < alpha) & (sig_array > 0)] = 1
-    np.fill_diagonal(sig_array, -1)
-
-    return sig_array
+    pass
 
 
 def sign_table(
@@ -85,30 +79,7 @@ def sign_table(
            ['**', '-', 'NS'],
            ['**', 'NS', '-']], dtype=object)
     """
-    if not any([lower, upper]):
-        raise ValueError("Either lower or upper triangle must be returned")
-
-    pv = DataFrame(p_values, copy=True) if not isinstance(p_values, DataFrame) else p_values.copy()
-
-    ns = pv > 0.05
-    three = (pv < 0.001) & (pv >= 0)
-    two = (pv < 0.01) & (pv >= 0.001)
-    one = (pv < 0.05) & (pv >= 0.01)
-
-    pv = pv.astype(str)
-    pv[ns] = "NS"
-    pv[three] = "***"
-    pv[two] = "**"
-    pv[one] = "*"
-
-    for i in range(pv.shape[0]):
-        pv.iat[i, i] = "-"
-    if not lower:
-        pv = pv.where(~np.tril(np.ones(pv.shape, dtype=bool), -1), other="")
-    elif not upper:
-        pv = pv.where(~np.triu(np.ones(pv.shape, dtype=bool), 1), other="")
-
-    return pv
+    pass
 
 
 def sign_plot(
@@ -187,83 +158,7 @@ def sign_plot(
                       [ 1, 0, 1]])
     >>> ph.sign_plot(x, flat = True)
     """
-    for key in ["cbar", "vmin", "vmax", "center"]:
-        if key in kwargs:
-            del kwargs[key]
-
-    if isinstance(x, DataFrame):
-        df = x.copy()
-    else:
-        g = g or np.arange(len(x))
-        df = DataFrame(x, index=Index(g), columns=Index(g), copy=True)
-
-    dtype = df.values.dtype
-
-    if not np.issubdtype(dtype, np.integer) and flat:
-        raise ValueError("X should be a sign_array or DataFrame of integers")
-    elif not np.issubdtype(dtype, np.floating) and not flat:
-        raise ValueError("X should be an array or DataFrame of float p values")
-
-    if not cmap and flat:
-        # format: diagonal, non-significant, significant
-        cmap = ["1", "#fbd7d4", "#1a9641"]
-    elif not cmap:
-        # format: diagonal, non-significant, p<0.001, p<0.01, p<0.05
-        cmap = ["1", "#fbd7d4", "#005a32", "#238b45", "#a1d99b"]
-
-    if flat:
-        for i in range(df.shape[0]):
-            df.iat[i, i] = -1
-        hax = heatmap(df, vmin=-1, vmax=1, cmap=ListedColormap(cmap), cbar=False, ax=ax, **kwargs)
-        if not labels:
-            hax.set_xlabel("")
-            hax.set_ylabel("")
-        return hax
-
-    else:
-        xc = df.values.copy()
-        df[(xc < 0.001) & (xc >= 0)] = 1
-        df[(xc < 0.01) & (xc >= 0.001)] = 2
-        df[(xc < 0.05) & (xc >= 0.01)] = 3
-        df[(xc >= 0.05)] = 0
-
-        for i in range(df.shape[0]):
-            df.iat[i, i] = -1
-
-        if len(cmap) != 5:
-            raise ValueError("Cmap list must contain 5 items")
-
-        hax = heatmap(
-            df,
-            vmin=-1,
-            vmax=3,
-            cmap=ListedColormap(cmap),
-            center=1,
-            cbar=False,
-            ax=ax,
-            **kwargs,
-        )
-        if not labels:
-            hax.set_xlabel("")
-            hax.set_ylabel("")
-
-        cbar_ax = hax.figure.add_axes(cbar_ax_bbox or (0.95, 0.35, 0.04, 0.3))
-        cbar = ColorbarBase(
-            cbar_ax,
-            cmap=(ListedColormap(cmap[2:] + [cmap[1]])),
-            norm=colors.NoNorm(),
-            boundaries=[0, 1, 2, 3, 4],
-        )
-        cbar.set_ticks(
-            list(np.linspace(0, 3, 4)),
-            labels=["p < 0.001", "p < 0.01", "p < 0.05", "NS"],
-        )
-
-        cbar.outline.set_linewidth(1)
-        cbar.outline.set_edgecolor("0.5")
-        cbar.ax.tick_params(size=0)
-
-        return hax, cbar
+    pass
 
 
 def _find_maximal_cliques(adj_matrix: DataFrame) -> List[Set]:
@@ -291,22 +186,7 @@ def _find_maximal_cliques(adj_matrix: DataFrame) -> List[Set]:
         If the input matrix is not binary.
 
     """
-    if (adj_matrix.index != adj_matrix.columns).any():
-        raise ValueError("adj_matrix must be symmetric, indices do not match")
-    if not adj_matrix.isin((0, 1)).values.all():
-        raise ValueError("Input matrix must be binary")
-    if adj_matrix.empty or not (adj_matrix.T == adj_matrix).values.all():
-        raise ValueError("Input matrix must be non-empty and symmetric")
-
-    result = []
-    _bron_kerbosch(
-        current_clique=set(),
-        candidates=set(adj_matrix.index),
-        visited=set(),
-        adj_matrix=adj_matrix,
-        result=result,
-    )
-    return result
+    pass
 
 
 def _bron_kerbosch(
@@ -343,23 +223,7 @@ def _bron_kerbosch(
     ----------
     .. [1] https://en.wikipedia.org/wiki/Bron%E2%80%93Kerbosch_algorithm
     """
-    while candidates:
-        v = candidates.pop()
-        _bron_kerbosch(
-            current_clique | {v},
-            # Restrict candidate vertices to the neighbors of v
-            {n for n in candidates if adj_matrix.loc[v, n]},
-            # Restrict visited vertices to the neighbors of v
-            {n for n in visited if adj_matrix.loc[v, n]},
-            adj_matrix,
-            result,
-        )
-        visited.add(v)
-
-    # We do not need to report a clique if a children call aready did it.
-    if not visited:
-        # If this is not a terminal call, i.e. if any clique was reported.
-        result.append(current_clique)
+    pass
 
 
 def critical_difference_diagram(
@@ -484,222 +348,9 @@ def critical_difference_diagram(
 
     References
     ----------
-    .. [1] Demšar, J. (2006). Statistical comparisons of classifiers over multiple
+    .. [1] DemÅ¡ar, J. (2006). Statistical comparisons of classifiers over multiple
             data sets. The Journal of Machine learning research, 7, 1-30.
 
     .. [2] https://mirkobunse.github.io/CriticalDifferenceDiagrams.jl/stable/
     """
-    if hue is not None:
-        hue = Series(hue)
-        if set(hue.index) != set(Series(ranks).index):
-            raise ValueError("hue index/keys must match ranks index/keys")
-
-        unique_groups = hue.unique()
-        if hue_order is None:
-            hue_order = list(unique_groups)
-        else:
-            hue_order = list(hue_order)
-            if not set(unique_groups).issubset(set(hue_order)):
-                raise ValueError("hue_order must contain all unique values present in hue")
-
-        if not color_palette:
-            default_colors = pyplot.rcParams["axes.prop_cycle"].by_key()["color"]
-            color_palette = {
-                group: default_colors[i % len(default_colors)]
-                for i, group in enumerate(hue_order)
-            }
-        elif isinstance(color_palette, list):
-            if len(color_palette) < len(hue_order):
-                raise ValueError(
-                    "color_palette list must have at least as many colors as there are groups in hue"
-                )
-        elif isinstance(color_palette, dict):
-            if not set(unique_groups).issubset(set(color_palette.keys())):
-                raise ValueError("color_palette dict must contain all group names present in hue")
-    else:
-        ## check color_palette consistency
-        if not color_palette or len(color_palette) == 0:
-            pass
-        elif isinstance(color_palette, Dict) and (
-            (len(set(ranks.keys()) & set(color_palette.keys()))) == len(ranks)
-        ):
-            pass
-        elif isinstance(color_palette, List) and (len(ranks) <= len(color_palette)):
-            pass
-        else:
-            raise ValueError("color_palette keys are not consistent, or list size too small")
-
-    elbow_props = elbow_props or {}
-    marker_props = {"zorder": 3, **(marker_props or {})}
-    label_props = {"va": "center", **(label_props or {})}
-    crossbar_props = {
-        "color": "k",
-        "zorder": 3,
-        "linewidth": 2,
-        **(crossbar_props or {}),
-    }
-
-    ax = ax or pyplot.gca()
-    ax.yaxis.set_visible(False)
-    ax.spines["right"].set_visible(False)
-    ax.spines["left"].set_visible(False)
-    ax.spines["bottom"].set_visible(False)
-    ax.xaxis.set_ticks_position("top")
-    ax.spines["top"].set_position("zero")
-
-    # lists of artists to be returned
-    markers = []
-    elbows = []
-    labels = []
-    crossbars = []
-
-    # True if pairwise comparison is NOT significant
-    adj_matrix = DataFrame(
-        1 - sign_array(sig_matrix, alpha=alpha),
-        index=sig_matrix.index,
-        columns=sig_matrix.columns,
-        dtype=bool,
-    )
-
-    ranks = Series(ranks).sort_values()  # Standardize if ranks is dict
-    points_right: Series = ranks.iloc[len(ranks):]  # empty by default; reassigned below if not left_only
-    if left_only:
-        points_left = ranks
-    else:
-        points_left, points_right = (
-            ranks.iloc[: len(ranks) // 2],
-            ranks.iloc[len(ranks) // 2 :],
-        )
-    # points_left, points_right = np.array_split(ranks.sort_values(), 2)
-
-    # Sets of points under the same crossbar
-    crossbar_sets = _find_maximal_cliques(adj_matrix)
-
-    # Sort by lowest rank and filter single-valued sets
-    crossbar_sets = sorted(
-        (x for x in crossbar_sets if len(x) > 1), key=lambda x: ranks.loc[list(x)].min()
-    )
-
-    def _rank_intervals_overlap(bar1: Set, bar2: Set) -> bool:
-        lo1, hi1 = ranks.loc[list(bar1)].min(), ranks.loc[list(bar1)].max()
-        lo2, hi2 = ranks.loc[list(bar2)].min(), ranks.loc[list(bar2)].max()
-        return lo1 <= hi2 and lo2 <= hi1
-
-    # Create stacking of crossbars: for each level, try to fit the crossbar,
-    # so that it does not intersect with any other in the level. If it does not
-    # fit in any level, create a new level for it.
-    crossbar_levels: list[list[set]] = []
-    for bar in crossbar_sets:
-        for level, bars_in_level in enumerate(crossbar_levels):
-            if not any(_rank_intervals_overlap(bar, bar_in_lvl) for bar_in_lvl in bars_in_level):
-                ypos = -level - 1
-                bars_in_level.append(bar)
-                break
-        else:
-            ypos = -len(crossbar_levels) - 1
-            crossbar_levels.append([bar])
-
-        crossbars.append(
-            ax.plot(
-                # Adding a separate line between each pair enables showing a
-                # marker over each elbow with crossbar_props={'marker': 'o'}.
-                [ranks.loc[i] for i in bar],
-                [ypos] * len(bar),
-                **crossbar_props,
-            )
-        )
-
-    lowest_crossbar_ypos = -len(crossbar_levels)
-
-    def plot_items(points, xpos, label_fmt, color_palette, label_props):
-        """Plot each marker + elbow + label."""
-        ypos = lowest_crossbar_ypos - 1
-        for idx, (label, rank) in enumerate(points.items()):
-            if not color_palette or len(color_palette) == 0:
-                elbow, *_ = ax.plot(
-                    [xpos, rank, rank],
-                    [ypos, ypos, 0],
-                    **elbow_props,
-                )
-            elif hue is not None:
-                assert hue_order is not None  # guaranteed by validation above
-                group = hue[label]
-                color = (
-                    color_palette[group]
-                    if isinstance(color_palette, dict)
-                    else color_palette[hue_order.index(group)]
-                )
-                elbow, *_ = ax.plot(
-                    [xpos, rank, rank],
-                    [ypos, ypos, 0],
-                    c=color,
-                    **elbow_props,
-                )
-            else:
-                elbow, *_ = ax.plot(
-                    [xpos, rank, rank],
-                    [ypos, ypos, 0],
-                    c=color_palette[label]
-                    if isinstance(color_palette, Dict)
-                    else color_palette[idx],
-                    **elbow_props,
-                )
-
-            elbows.append(elbow)
-            curr_color = elbow.get_color()
-            markers.append(ax.scatter(rank, 0, **{"color": curr_color, **marker_props}))
-            labels.append(
-                ax.text(
-                    xpos,
-                    ypos,
-                    label_fmt.format(label=label, rank=rank),
-                    color=curr_color,
-                    **label_props,
-                )
-            )
-            ypos -= 1
-
-    def plot_cd(cd, label_props, crossbar_props):
-        """Plot CD horizontal line and label above OX axis if CD is passed."""
-        if cd is not None:
-            x_start = ranks.iloc[0]
-            ax.plot([x_start, x_start + cd], [0.5, 0.5], **crossbar_props)
-            ax.text(x_start + cd / 2, 0.65, f"CD = {cd:.2g}", **label_props)
-
-    plot_items(
-        points_left,
-        xpos=points_left.iloc[0] - text_h_margin,
-        label_fmt=label_fmt_left,
-        color_palette=color_palette,
-        label_props={
-            "ha": "right",
-            **label_props,
-        },
-    )
-
-    if not left_only:
-        plot_items(
-            points_right[::-1],
-            xpos=points_right.iloc[-1] + text_h_margin,
-            label_fmt=label_fmt_right,
-            color_palette=list(reversed(color_palette))
-            if (hue is None and isinstance(color_palette, list))
-            else color_palette,
-            label_props={"ha": "left", **label_props},
-        )
-
-    plot_cd(
-        cd,
-        crossbar_props=crossbar_props,
-        label_props={
-            "ha": "center",
-            **label_props,
-        }
-    )
-
-    return {
-        "markers": markers,
-        "elbows": elbows,
-        "labels": labels,
-        "crossbars": crossbars,
-    }
+    pass
